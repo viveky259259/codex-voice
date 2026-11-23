@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="660" viewBox="0 0 680 660" role="img">
+<title>T3 hands-free voice loop: architecture v1 (locked 23 November 2026)</title>
+<desc>Four layers. Client runtime pure modules: request matcher, loop reducer, endpointer, commands. Web app: composer and pill with profile menu, hands-free driver, voice session. T3 server: orchestration, voice routes and provider registry. Voice providers switchable at any time: local Kokoro and Whisper, OpenAI-compatible APIs, native and live adapters (optional). Source: T3-VOICE-LOOP.md.</desc>
+<style>
+  text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+  .bg { fill: #ffffff; }
+  .hd { font-size: 15px; font-weight: 500; fill: #2c2c2a; }
+  .th { font-size: 14px; font-weight: 500; fill: #2c2c2a; }
+  .ts { font-size: 12px; fill: #5f5e5a; }
+  .box { stroke-width: 0.5; }
+  .ct { fill: none; stroke: #b4b2a9; stroke-width: 0.5; stroke-dasharray: 4 4; }
+  .arr { stroke: #73726c; stroke-width: 1.5; fill: none; }
+  .c-teal > rect { fill: #E1F5EE; stroke: #0F6E56; } .c-teal .th { fill: #085041; } .c-teal .ts { fill: #0F6E56; }
+  .c-purple > rect { fill: #EEEDFE; stroke: #534AB7; } .c-purple .th { fill: #3C3489; } .c-purple .ts { fill: #534AB7; }
+  .c-gray > rect { fill: #F1EFE8; stroke: #5F5E5A; } .c-gray .th { fill: #444441; } .c-gray .ts { fill: #5F5E5A; }
+  .opt { fill: none; stroke: #73726c; stroke-width: 0.5; stroke-dasharray: 3 2; }
+  @media (prefers-color-scheme: dark) {
+    .bg { fill: #1f1e1d; }
+    .hd, .th { fill: #f1efe8; } .ts { fill: #b4b2a9; }
+    .ct { stroke: #5f5e5a; } .arr { stroke: #9c9a92; } .opt { stroke: #9c9a92; }
+    .c-teal > rect { fill: #085041; stroke: #5DCAA5; } .c-teal .th { fill: #E1F5EE; } .c-teal .ts { fill: #9FE1CB; }
+    .c-purple > rect { fill: #3C3489; stroke: #AFA9EC; } .c-purple .th { fill: #EEEDFE; } .c-purple .ts { fill: #CECBF6; }
+    .c-gray > rect { fill: #444441; stroke: #B4B2A9; } .c-gray .th { fill: #F1EFE8; } .c-gray .ts { fill: #D3D1C7; }
+  }
+</style>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+<rect class="bg" x="0" y="0" width="680" height="660"/>
+<text class="hd" x="24" y="24">Hands-free voice loop in T3 Code: architecture v1, locked 23 Nov 2026</text>
+<g transform="translate(0,36)">
+<rect class="ct" x="24" y="16" width="632" height="120" rx="12"/>
+<text class="th" x="40" y="38">Client runtime: pure, shared with the phone app</text>
+<g class="c-teal"><rect class="box" x="36" y="52" width="140" height="56" rx="8"/><text class="th" x="106" y="75" text-anchor="middle">Request matcher</text><text class="ts" x="106" y="95" text-anchor="middle">Answers by voice</text></g>
+<g class="c-teal"><rect class="box" x="192" y="52" width="140" height="56" rx="8"/><text class="th" x="262" y="75" text-anchor="middle">Loop reducer</text><text class="ts" x="262" y="95" text-anchor="middle">Modes, profile switch</text></g>
+<g class="c-teal"><rect class="box" x="348" y="52" width="140" height="56" rx="8"/><text class="th" x="418" y="75" text-anchor="middle">Endpointer</text><text class="ts" x="418" y="95" text-anchor="middle">Client or server</text></g>
+<g class="c-teal"><rect class="box" x="504" y="52" width="140" height="56" rx="8"/><text class="th" x="574" y="75" text-anchor="middle">Commands</text><text class="ts" x="574" y="95" text-anchor="middle">Send, cancel, stop</text></g>
+<rect class="ct" x="24" y="160" width="632" height="120" rx="12"/>
+<text class="th" x="40" y="182">Web app</text>
+<g class="c-purple"><rect class="box" x="36" y="196" width="130" height="56" rx="8"/><text class="th" x="101" y="219" text-anchor="middle">Composer, pill</text><text class="ts" x="101" y="239" text-anchor="middle">Typing, profiles</text></g>
+<g class="c-teal"><rect class="box" x="196" y="196" width="288" height="56" rx="8"/><text class="th" x="340" y="219" text-anchor="middle">Hands-free driver</text><text class="ts" x="340" y="239" text-anchor="middle">Timers, owner tags, playback</text></g>
+<g class="c-purple"><rect class="box" x="514" y="196" width="130" height="56" rx="8"/><text class="th" x="579" y="219" text-anchor="middle">Voice session</text><text class="ts" x="579" y="239" text-anchor="middle">Records, routes</text></g>
+<rect class="ct" x="24" y="304" width="632" height="120" rx="12"/>
+<text class="th" x="40" y="326">T3 server</text>
+<g class="c-gray"><rect class="box" x="36" y="340" width="130" height="56" rx="8"/><text class="th" x="101" y="363" text-anchor="middle">Orchestration</text><text class="ts" x="101" y="383" text-anchor="middle">Turns, requests</text></g>
+<g class="c-teal"><rect class="box" x="196" y="340" width="448" height="56" rx="8"/><text class="th" x="420" y="363" text-anchor="middle">Voice routes and provider registry</text><text class="ts" x="420" y="383" text-anchor="middle">Keys on the server, grants checked per provider</text></g>
+<rect class="ct" x="184" y="448" width="472" height="120" rx="12"/>
+<text class="th" x="200" y="470">Voice providers: switch any time</text>
+<g class="c-gray"><rect class="box" x="196" y="484" width="126" height="56" rx="8"/><text class="th" x="259" y="507" text-anchor="middle">Local</text><text class="ts" x="259" y="527" text-anchor="middle">Kokoro, Whisper</text></g>
+<g class="c-teal"><rect class="box" x="334" y="484" width="164" height="56" rx="8"/><text class="th" x="416" y="507" text-anchor="middle">OpenAI-compatible</text><text class="ts" x="416" y="527" text-anchor="middle">OpenAI, Groq, Mistral</text></g>
+<g class="c-teal"><rect class="box" x="510" y="484" width="134" height="56" rx="8" stroke-dasharray="4 3"/><text class="th" x="577" y="507" text-anchor="middle">Native, live</text><text class="ts" x="577" y="527" text-anchor="middle">ElevenLabs, live</text></g>
+<line class="arr" x1="262" y1="111" x2="262" y2="193" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+<line class="arr" x1="418" y1="193" x2="418" y2="111" marker-end="url(#arrow)"/>
+<line class="arr" x1="169" y1="224" x2="193" y2="224" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+<line class="arr" x1="487" y1="224" x2="511" y2="224" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+<line class="arr" x1="101" y1="255" x2="101" y2="337" marker-end="url(#arrow)"/>
+<line class="arr" x1="340" y1="255" x2="340" y2="337" marker-end="url(#arrow)"/>
+<line class="arr" x1="579" y1="255" x2="579" y2="337" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+<line class="arr" x1="259" y1="399" x2="259" y2="481" marker-end="url(#arrow)"/>
+<line class="arr" x1="416" y1="399" x2="416" y2="481" marker-end="url(#arrow)"/>
+<line class="arr" x1="577" y1="399" x2="577" y2="481" marker-end="url(#arrow)"/>
+<g class="c-teal"><rect class="box" x="40" y="588" width="14" height="14" rx="3"/></g><text class="ts" x="62" y="599">New</text>
+<g class="c-purple"><rect class="box" x="110" y="588" width="14" height="14" rx="3"/></g><text class="ts" x="132" y="599">Small change</text>
+<g class="c-gray"><rect class="box" x="232" y="588" width="14" height="14" rx="3"/></g><text class="ts" x="254" y="599">Existing</text>
+<rect class="opt" x="320" y="588" width="14" height="14" rx="3"/><text class="ts" x="342" y="599">Dashed border = optional</text>
+</g>
+</svg>
