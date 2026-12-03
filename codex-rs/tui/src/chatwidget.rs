@@ -381,9 +381,9 @@ pub(crate) use realtime::tests::commit_realtime_history_events;
 #[cfg(test)]
 pub(crate) use realtime::tests::say_for_test;
 #[cfg(test)]
-pub(crate) use realtime::tests::visible_approval_for_test;
-#[cfg(test)]
 pub(crate) use realtime::tests::start_voice_attempt_for_test;
+#[cfg(test)]
+pub(crate) use realtime::tests::visible_approval_for_test;
 mod reasoning_shortcuts;
 use self::realtime::RealtimeConversationUiState;
 mod read_only;

@@ -139,7 +139,9 @@ esac
                 "echo" => json!({"id": message["id"], "result": message["params"]}),
                 _ => continue,
             };
-            websocket.send(Message::Text(response.to_string().into())).await?;
+            websocket
+                .send(Message::Text(response.to_string().into()))
+                .await?;
             if method == "echo" {
                 break;
             }
@@ -204,10 +206,7 @@ async fn missing_remote_codex_is_reported() -> Result<(), Box<dyn Error>> {
         .err()
         .ok_or("connect should fail")?;
     assert_eq!(err.kind(), std::io::ErrorKind::NotFound);
-    assert!(
-        err.to_string().contains("CODEX_REMOTE_BIN"),
-        "{err}"
-    );
+    assert!(err.to_string().contains("CODEX_REMOTE_BIN"), "{err}");
     Ok(())
 }
 
@@ -226,7 +225,10 @@ async fn ssh_failures_explain_batch_mode() -> Result<(), Box<dyn Error>> {
         .err()
         .ok_or("connect should fail")?;
     let message = err.to_string();
-    assert!(message.contains("Permission denied (publickey)"), "{message}");
+    assert!(
+        message.contains("Permission denied (publickey)"),
+        "{message}"
+    );
     assert!(message.contains("BatchMode=yes"), "{message}");
     Ok(())
 }
