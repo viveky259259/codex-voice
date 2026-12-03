@@ -428,9 +428,11 @@ async fn a_denied_edit_is_declined() {
     };
     assert_eq!(changes[0].diff, "hello\n");
 
+    // The TUI's edit prompt answers "No" with `cancel` (it has no plain
+    // decline for edits); Claude must still get a plain deny.
     let request_id = request_id_of(events.last().expect("request"));
     fake.client
-        .resolve_server_request(request_id, json!({"decision": "decline"}))
+        .resolve_server_request(request_id, json!({"decision": "cancel"}))
         .await
         .expect("resolve");
     let events = fake.events_until(is_turn_completed).await;

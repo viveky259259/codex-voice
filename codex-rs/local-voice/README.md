@@ -12,10 +12,15 @@ speak(text) → local TTS → player            (mic muted while speaking + 400 
   runs as an argv array (never through a shell) in its own process group, and
   is killed with that group on shutdown or drop. If it dies, you get an
   `Error { stage: Capture }` event that ends with its stderr.
-- **VAD.** Energy based, with an adaptive noise floor (calibrated over the
-  first 200 ms). Settings: start and continue thresholds over the floor,
-  minimum speech length, end-of-utterance silence (700 ms), maximum length
-  (30 s) and pre-roll (300 ms).
+- **VAD.** `auto` (the default) uses the speech-detection model on macOS
+  when `uv` is installed, and the energy detector otherwise (see
+  "Model-based speech detection" below). `model`: a local model decides,
+  frame by frame. It tells voice from hiss, fans and hum, so steady background
+  noise never starts an utterance and steady speech is never cut off as
+  noise. `energy`: energy over an adaptive noise floor (calibrated over the
+  first 200 ms), with start and continue thresholds over the floor. Minimum
+  speech length, end-of-utterance silence (700 ms), maximum length (30 s) and
+  pre-roll (300 ms) apply to all of them.
 - **Half duplex.** Mic audio is dropped while speaking and for
   `echo_tail_ms` afterwards. Barge-in is off by default. When it is on,
   sustained loud speech (24 dB over the floor for 300 ms) during playback
@@ -120,7 +125,11 @@ command = ["say", "-o", "{wav}", "--data-format=LEI16@22050", "{text}"]
 player = ["afplay", "{wav}"]
 ```
 
-For Kokoro through kokoro-fastapi (port 8880), use this `[tts]` instead:
+For Kokoro on Apple silicon, `helpers/kokoro_server.py` keeps the model loaded
+and serves the same API on port 8880, generating a sentence in about 0.1 s:
+`uv run --script helpers/kokoro_server.py [--voice af_heart]`. Kokoro through
+kokoro-fastapi (also port 8880) works the same way. Either way, use this
+`[tts]`:
 
 ```toml
 [tts]
@@ -184,6 +193,79 @@ taken as final. The transcript is read from `text_path`, falling back to
 `audio_path`, falling back to common path fields, then to any string ending
 in `.wav`. The audio can be a file path, a `file://` URI or an `http(s)` URL,
 which is downloaded. Responses can be JSON or SSE.
+
+## Model-based speech detection
+
+The model is the default on macOS. `[vad] backend = "auto"` (or no `[vad]`
+at all) runs the bundled helper with `uv` when `uv` is installed, and the
+energy detector otherwise. If the helper can't start (an offline first run,
+or more than 60 s to get ready), `auto` logs a warning and uses the energy
+detector. `backend = "model"` uses the model on any platform and fails
+instead of falling back. `backend = "energy"` never starts the helper.
+
+The helper returns a speech probability for each 32 ms frame. The bundled
+one, [`helpers/silero_vad.py`](helpers/silero_vad.py), runs
+[Silero VAD v5](https://github.com/snakers4/silero-vad) (MIT, 2.3 MB) on
+onnxruntime. It is compiled into the binary and written to
+`~/.cache/codex-voice/silero_vad.py` on first use, so an installed binary
+needs no checkout. `uv run --script` installs onnxruntime and numpy in a
+cached environment the first time. The model is downloaded once to
+`~/.cache/codex-voice/silero_vad_v5.onnx` and its SHA-256 is checked
+(`$CODEX_VOICE_MODELS` moves both; the helper also takes `--model PATH`).
+
+```toml
+[vad]
+backend = "auto"       # or "model" / "energy"
+end_silence_ms = 600   # a shorter tail than the default; the model doesn't need margin
+
+[vad.model]
+# command = ["my-vad-helper"]  # default: uv run --quiet --script <cache>/silero_vad.py
+# start_probability = 0.5      # a frame at or above this may start speech
+# continue_probability = 0.35  # speech continues while frames stay at or above this
+# frame_samples = 512          # Silero v5 at 16 kHz
+# startup_timeout_ms = 120000  # `auto` caps this at 60000 before falling back
+```
+
+In the TUI the same tables go under `[realtime.local.vad]` and
+`[realtime.local.vad.model]`.
+
+Any program can be the helper if it follows the protocol: read s16le mono
+16 kHz PCM on stdin in frames of `frame_samples`, write `ready` once on
+stdout, then one line per frame with a probability from 0.0 to 1.0. Barge-in
+still compares against the energy noise floor, which keeps running beside the
+model. With `backend = "model"`, a helper that fails to start stops
+listening with an `Error { stage: Capture }` whose message starts with
+`speech detection model:` and ends with the helper's stderr. A helper that
+dies later does the same with any backend.
+
+Measured on an M-series Mac: under 1 ms per frame, ready about 1.5 s after
+start (once the environment is cached). White hiss at -28 dB scores at most
+0.06, and speech about 1.0.
+
+## Persistent Whisper server (Apple silicon)
+
+The `mlx_whisper` command loads the model for every utterance, about 1.3 s
+per transcript with `whisper-large-v3-turbo`.
+[`helpers/whisper_server.py`](helpers/whisper_server.py) keeps it loaded and
+serves the OpenAI transcription API on `127.0.0.1`, so the existing
+`openai_compatible` backend uses it unchanged. Transcripts then arrive
+0.2–0.4 s after the end of speech.
+
+```bash
+uv run --script codex-rs/local-voice/helpers/whisper_server.py   # --port 8178 --model mlx-community/whisper-large-v3-turbo
+```
+
+```toml
+[stt]
+backend = "openai_compatible"
+base_url = "http://127.0.0.1:8178"
+language = "en"
+```
+
+`GET /health` reports the loaded model. Whisper (turbo included) transcribes
+pure noise as "Thank you." and turbo's `no_speech_prob` is always 0, so pair
+the server with `[vad] backend = "model"`, which keeps noise from reaching
+it.
 
 ## Other settings (defaults shown)
 

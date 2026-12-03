@@ -367,8 +367,15 @@ pub fn decision_from_response(pending: &PendingApproval, result: &Value) -> Deci
                 Ok(response) => match response.decision {
                     FileChangeApprovalDecision::Accept => accept(false),
                     FileChangeApprovalDecision::AcceptForSession => accept(true),
-                    FileChangeApprovalDecision::Decline => decline(),
-                    FileChangeApprovalDecision::Cancel => cancel(),
+                    // The TUI's edit prompt offers only Accept, Accept for
+                    // session and Cancel ("No"): there is no plain decline for
+                    // edits. So Cancel is the user saying no, and it must be a
+                    // plain denial, as a declined shell command is. Denying with
+                    // `interrupt` makes Claude Code end the turn with an
+                    // `[ede_diagnostic]` error instead of carrying on (#27).
+                    FileChangeApprovalDecision::Decline | FileChangeApprovalDecision::Cancel => {
+                        decline()
+                    }
                 },
                 Err(_) => unreadable(),
             }

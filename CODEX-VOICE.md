@@ -34,6 +34,67 @@ Tests follow upstream CI and need a bigger test stack:
 RUST_MIN_STACK=8388608 cargo test -p codex-tui --lib -- realtime approval voice
 ```
 
+## Install on a Mac
+
+```bash
+scripts/codex-voice/install.sh
+```
+
+This builds `codex` and `codex-local-voice` in release mode (about 20 minutes
+the first time; `--skip-build` installs an existing `codex-rs/target/release`
+build). It installs them, the voice helpers and a config into
+`~/.codex-voice`, which keeps its settings and sessions apart from
+`~/.codex`. The `codex-voice` launcher goes into `~/.local/bin`. Existing
+`config.toml` and `voice.conf` files are kept. You need ffmpeg, uv and a
+signed-in Claude Code, and the terminal needs microphone access.
+
+```bash
+codex-voice              # Claude Code session, listening right away
+codex-voice -m sonnet    # pick the model
+codex-voice models       # voice models and voices on this Mac
+```
+
+The launcher keeps a Whisper server loaded for the session, which makes
+transcripts 3-4x faster. With `tts = kokoro` it also keeps Kokoro loaded. It
+stops both servers when you quit.
+
+### Choosing voice models
+
+Pick the speech models in `~/.codex-voice/voice.conf`:
+
+| Setting | Values |
+|---|---|
+| `tts` | `say` (default), `kokoro` or `local-models` |
+| `say_voice` | a macOS voice (`say -v '?'`); empty for the system voice |
+| `tts_model`, `tts_voice` | the speech model and voice for `kokoro` and `local-models`, e.g. `hf:mlx-community/Kokoro-82M-8bit` and `af_heart` |
+| `stt` | `whisper-server` (default), `mlx_whisper` or `local-models` |
+| `stt_model` | the Whisper model, e.g. `mlx-community/whisper-small-mlx` |
+| `language` | `en` |
+| `mcp_url` | the gateway, `http://127.0.0.1:5051/mcp` |
+
+`kokoro` runs `helpers/kokoro_server.py`, which keeps Kokoro loaded through
+mlx-audio and serves `/v1/audio/speech` on port 8880. A two-sentence answer
+(about 10 s of speech) takes about 0.5 s to generate. The first start
+downloads the packages and the model; the installer prepares the packages.
+Voice names start with their language: `af_`/`am_` American English, `bf_`/`bm_`
+British, `hf_`/`hm_` Hindi. If the server can't start, the launcher speaks with
+`say` and says so.
+
+`local-models` is the MCP gateway in local-agents (`uv run mcp_server.py
+--transport streamable-http`), which serves Kokoro, Chatterbox and other
+models from this Mac's caches. Each request runs as a separate job. Kokoro
+takes about 7 s per sentence once warm and up to 90 s for the first one, so
+`say` is better for quick back-and-forth. Only cached voices work, because the
+gateway runs offline. If the gateway is down, the launcher falls back to `say`
+or mlx_whisper and says so.
+
+Environment variables override `voice.conf` for one run. They are the setting
+names, upper-cased, with a `CODEX_VOICE_` prefix:
+
+```bash
+CODEX_VOICE_TTS=local-models CODEX_VOICE_TTS_VOICE=hf_alpha codex-voice
+```
+
 ## Voice
 
 Local voice is the recommended voice path. It needs no OpenAI realtime
@@ -42,9 +103,9 @@ speech-to-text command (mlx_whisper on macOS) transcribes each utterance, and
 `say` speaks. Each transcript is handled as a spoken approval answer, then as
 a voice command, and otherwise submitted exactly like a typed message (it
 steers a running turn the way Enter does). Prompts and outcomes are spoken,
-and so is a short summary of each answer to a spoken request (at most two
-sentences, no code; "Details are on screen." when shortened). Answers to
-typed requests are not spoken. Any text model works, including Ollama and
+and so is a short summary of each answer, typed requests included (at most
+two sentences, no code; "Details are on screen." when shortened). `[realtime]
+speak_answers = false` keeps answers on screen only. Any text model works, including Ollama and
 Claude through the proxy below.
 
 `~/.codex/config.toml`:
@@ -78,6 +139,14 @@ the fix. See `codex-rs/local-voice/README.md` for other speech-to-text and
 text-to-speech backends (whisper.cpp server, Kokoro, an MCP server), and
 `HANDOFF.md` ("Local voice on the Mac") for a step-by-step test.
 
+When you stop talking, what you said waits 5 seconds before it is sent. The
+voice strip shows the countdown and the text ("sending in 4s “…”"). Speaking
+again adds to the message and restarts the wait, so a pause mid-thought
+doesn't send half a sentence. Say "send" to send it at once, or "cancel" (or
+"never mind") to drop it. Approval answers and voice commands still act at
+once. `[realtime] send_delay_ms` sets the wait; 0 sends each utterance at
+once.
+
 F8 or `/voice` toggles voice by hand; F9 mutes the microphone and cuts off
 speech in progress. While an approval prompt is open, speech that is neither
 an answer nor a voice command is not sent ("Say approve or deny.").
@@ -96,6 +165,7 @@ Spoken approvals, while an approval prompt is open:
 | "approve for this session", "always allow" | Same, with session scope (if offered). |
 | "no", "deny", "reject" | Denies immediately. |
 | "stop", "cancel", "abort" | Aborts immediately. |
+| An option of the prompt: its number ("option 4", "four", "the fourth one"), its letter ("option d", "d") or its words ("continue without permissions") | A refusing option applies immediately ("Option 4, No, continue without permissions."); one that grants anything asks "Option 1, Yes, …? Say confirm." first. |
 
 Anything with a negation or hedge ("don't approve", "maybe") is never an
 answer. Only your own words count: if the voice model relays "confirm" on your

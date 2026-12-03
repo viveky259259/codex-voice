@@ -143,3 +143,22 @@ fn ask_user_question_becomes_request_user_input_and_answers_return_as_input() {
         json!({"Which database?": "SQLite"})
     );
 }
+
+#[test]
+fn saying_no_to_an_edit_is_a_plain_denial_not_an_interrupt() {
+    // The TUI answers "No" on an edit prompt with `cancel`; it never sends
+    // `decline` for edits. Claude must get a plain deny and keep going.
+    let edit = json!({"subtype": "can_use_tool", "tool_name": "Write", "tool_use_id": "t2",
+        "input": {"file_path": "/tmp/hello.txt", "content": "hi"}});
+    let (_, pending) = pending(&edit);
+    assert_eq!(pending.kind, ApprovalKind::FileChange);
+    for decision in ["cancel", "decline"] {
+        let result = decision_from_response(&pending, &json!({"decision": decision}))
+            .permission_result("t2");
+        assert_eq!(
+            result,
+            json!({"behavior": "deny", "message": DECLINED, "toolUseID": "t2"}),
+            "{decision}"
+        );
+    }
+}
