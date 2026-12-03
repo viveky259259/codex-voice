@@ -106,8 +106,8 @@ pub(crate) use codex_app_server_client::legacy_core;
 pub(crate) use worktree_startup::ManagedTuiWorktree;
 
 mod activation_key_guard;
-mod agent_backend;
 mod additional_dirs;
+mod agent_backend;
 mod analytics;
 mod app;
 mod app_backtrack;

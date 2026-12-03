@@ -288,7 +288,7 @@ async fn runs_the_cli_and_maps_daemon_errors() {
 
     let down = write_script(
         "tailscale-down",
-        "echo 'failed to connect to local tailscaled; it doesn'\\''t appear to be running (sudo systemctl start tailscaled ?)' >&2\nexit 1",
+        "echo \"failed to connect to local tailscaled; it doesn't appear to be running (sudo systemctl start tailscaled ?)\" >&2\nexit 1",
     );
     let err = TailscaleCli::with_binary(&down)
         .machines()
