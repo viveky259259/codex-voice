@@ -371,3 +371,25 @@ fn option_phrases_name_the_number_and_label() {
         "Option 2, Yes, grant for this turn with strict auto review? Say confirm."
     );
 }
+
+#[test]
+fn error_speech_names_the_agent_and_never_reads_diagnostics() {
+    assert_eq!(
+        turn_error_speech_for(
+            "Claude Code",
+            "[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=tool_use"
+        ),
+        "Claude Code hit an error."
+    );
+    assert_eq!(
+        turn_error_speech_for("Claude Code", "[api] Overloaded. Try again later."),
+        "Claude Code hit an error: Overloaded."
+    );
+    assert_eq!(
+        turn_error_speech_for(
+            "Codex",
+            "stream disconnected before completion. Retry later."
+        ),
+        "Codex hit an error: stream disconnected before completion."
+    );
+}

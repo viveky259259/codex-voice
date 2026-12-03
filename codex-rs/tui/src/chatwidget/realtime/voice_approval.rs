@@ -555,20 +555,69 @@ fn first_sentence(text: &str) -> &str {
 
 /// Spoken when a turn fails during a voice conversation.
 pub(crate) fn turn_error_speech(message: &str) -> String {
-    let first_line = message.lines().find(|line| !line.trim().is_empty());
-    let Some(first_line) = first_line else {
-        return "Codex hit an error.".to_string();
+    turn_error_speech_for(
+        crate::agent_backend::spoken_agent_name(crate::agent_backend::is_claude_code()),
+        message,
+    )
+}
+
+/// `turn_error_speech` for a named agent ("Codex", "Claude Code"). Internal
+/// diagnostics never reach the speaker: `[tags]` are dropped, and a line made
+/// of `key=value` fields is not read out at all.
+pub(crate) fn turn_error_speech_for(agent: &str, message: &str) -> String {
+    let generic = format!("{agent} hit an error.");
+    let Some(first_line) = message
+        .lines()
+        .map(strip_bracket_tags)
+        .find(|line| !line.trim().is_empty())
+    else {
+        return generic;
     };
-    let sentence = first_sentence(first_line)
+    if looks_like_diagnostic_fields(&first_line) {
+        return generic;
+    }
+    let sentence = first_sentence(&first_line)
         .trim()
         .trim_end_matches(['.', '!', '?']);
+    if sentence.is_empty() {
+        return generic;
+    }
     limit_words(
         &format!(
-            "Codex hit an error: {}.",
+            "{agent} hit an error: {}.",
             limit_words(sentence, MAX_ERROR_WORDS).trim_end_matches('…')
         ),
         MAX_SPOKEN_WORDS,
     )
+}
+
+/// Removes `[...]` groups such as `[ede_diagnostic]`.
+fn strip_bracket_tags(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut depth = 0usize;
+    for c in line.chars() {
+        match c {
+            '[' => depth += 1,
+            ']' if depth > 0 => depth -= 1,
+            _ if depth == 0 => out.push(c),
+            _ => {}
+        }
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// True for lines like `result_type=user stop_reason=tool_use`.
+fn looks_like_diagnostic_fields(line: &str) -> bool {
+    let words: Vec<&str> = line.split_whitespace().collect();
+    let fields = words
+        .iter()
+        .filter(|word| {
+            word.split_once('=').is_some_and(|(key, _)| {
+                !key.is_empty() && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+            })
+        })
+        .count();
+    fields >= 2 && fields * 2 >= words.len()
 }
 
 #[cfg(test)]
