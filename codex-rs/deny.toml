@@ -278,8 +278,14 @@ deny = [
         # Intentional exception: this standalone, privileged Responses API proxy owns its blocking
         # upstream HTTP transport independently of Codex.
         "codex-responses-api-proxy",
+        # Intentional exception (codex-voice fork): the standalone Responses-to-Anthropic Messages
+        # proxy owns its upstream HTTP transport independently of Codex, like the proxy above.
+        "codex-anthropic-proxy",
         # Temporary migration exceptions.
         "codex-otel",
+        # codex-voice fork: local speech-to-text / text-to-speech HTTP backends (whisper.cpp,
+        # Kokoro, local MCP servers). Migrate to codex-http-client.
+        "codex-local-voice",
         # Third-party crates that own their reqwest integration. These are not part of the
         # first-party migration count above.
         "oauth2",
