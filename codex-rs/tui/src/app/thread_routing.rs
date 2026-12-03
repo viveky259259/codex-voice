@@ -29,6 +29,23 @@ impl App {
     }
 
     pub(super) async fn stop_realtime_conversation(&mut self, app_server: &mut AppServerSession) {
+        // Wait for a local voice engine's children (capture, speech-to-text,
+        // player) to be killed and reaped before going on.
+        let local_shutdowns: Vec<_> = self
+            .background_voice
+            .as_mut()
+            .and_then(|owner| owner.take_local_voice_shutdown())
+            .into_iter()
+            .chain(self.chat_widget.take_local_voice_shutdown())
+            .collect();
+        for shutdown in local_shutdowns {
+            if tokio::time::timeout(REALTIME_STOP_TIMEOUT, shutdown)
+                .await
+                .is_err()
+            {
+                tracing::warn!("timed out stopping local voice");
+            }
+        }
         let thread_id = self
             .background_voice
             .as_mut()
@@ -601,6 +618,11 @@ impl App {
         thread_id: ThreadId,
         op: AppCommand,
     ) -> Result<()> {
+        // An answer to an agent on another machine goes back over its own
+        // connection, never to this machine's app server.
+        if self.try_answer_remote_approval(thread_id, &op).await {
+            return Ok(());
+        }
         if self.thread_unavailable(thread_id) {
             if let AppCommand::RealtimeConversationSpeech { delivery_id, .. } = &op {
                 self.chat_widget
@@ -959,10 +981,11 @@ impl App {
                     return Ok(true);
                 }
                 if *realtime_thread_id != thread_id
-                    || !self.chat_widget.is_current_realtime_attempt(
+                    || !self.chat_widget.may_deliver_realtime_speech(
                         *realtime_thread_id,
                         *attempt_id,
                         *input_generation,
+                        *delivery_id,
                     )
                 {
                     self.chat_widget

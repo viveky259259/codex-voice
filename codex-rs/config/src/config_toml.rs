@@ -688,7 +688,7 @@ pub enum RealtimeTransport {
 pub use codex_protocol::protocol::RealtimeConversationVersion as RealtimeWsVersion;
 pub use codex_protocol::protocol::RealtimeVoice;
 
-#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq, JsonSchema)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct RealtimeConfig {
     pub version: RealtimeWsVersion,
@@ -696,6 +696,137 @@ pub struct RealtimeConfig {
     pub session_type: RealtimeWsMode,
     pub transport: RealtimeTransport,
     pub voice: Option<RealtimeVoice>,
+    /// Start the voice conversation as soon as the TUI's first thread exists.
+    #[serde(default)]
+    pub auto_start: bool,
+    /// Recognize spoken orchestration commands ("what's build doing", "tell
+    /// build to run the tests", "switch to opus") during a voice conversation.
+    #[serde(default = "default_realtime_voice_commands")]
+    pub voice_commands: bool,
+    /// Local voice: how long a finished utterance waits, with a countdown,
+    /// before it is sent. Speaking again adds to it and restarts the wait.
+    /// 0 sends at once.
+    #[serde(default = "default_realtime_send_delay_ms")]
+    pub send_delay_ms: u64,
+    /// Local voice: speak a short summary of every final answer, typed
+    /// requests included. `false` speaks none.
+    #[serde(default = "default_realtime_speak_answers")]
+    pub speak_answers: bool,
+    /// Other machines whose agents voice commands list, read, steer, and stop,
+    /// over SSH. Only these machines are ever contacted.
+    #[serde(default)]
+    pub voice_machines: Vec<VoiceMachine>,
+    /// Which voice engine F8, `/voice` and `auto_start` use.
+    #[serde(default)]
+    pub backend: RealtimeBackend,
+    /// `[realtime.local]`: settings for the local voice engine
+    /// (`codex-local-voice`), passed through unchanged. Unset uses its
+    /// defaults for this OS.
+    #[serde(default)]
+    pub local: Option<serde_json::Map<String, serde_json::Value>>,
+}
+
+/// The engine behind a voice conversation.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RealtimeBackend {
+    /// OpenAI's realtime service over WebRTC (upstream behavior).
+    #[default]
+    Openai,
+    /// Local microphone capture, speech-to-text and text-to-speech
+    /// (`[realtime.local]`); transcripts become ordinary user turns.
+    Local,
+}
+
+/// A machine voice commands may drive over SSH, from `[realtime]
+/// voice_machines`.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, JsonSchema)]
+pub struct VoiceMachine {
+    /// Any destination `codex remote attach` accepts: an `~/.ssh/config`
+    /// alias, a tailnet or DNS name, an IP, `user@host`, or
+    /// `ssh://user@host:port`.
+    pub host: String,
+    /// The name used in speech ("build on devbox"). Defaults to the host
+    /// without its user, port, or domain.
+    pub name: Option<String>,
+    /// Codex executable on that machine. Defaults to `CODEX_REMOTE_BIN`, then
+    /// `codex` on the remote `PATH`.
+    pub codex_bin: Option<String>,
+}
+
+impl From<VoiceMachineToml> for VoiceMachine {
+    fn from(machine: VoiceMachineToml) -> Self {
+        match machine {
+            VoiceMachineToml::Host(host) => Self {
+                host,
+                name: None,
+                codex_bin: None,
+            },
+            VoiceMachineToml::Table(VoiceMachineTableToml {
+                host,
+                name,
+                codex_bin,
+            }) => Self {
+                host,
+                name,
+                codex_bin,
+            },
+        }
+    }
+}
+
+/// One `[realtime] voice_machines` entry: a destination string, or a table
+/// that also names the machine or its remote Codex binary.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, JsonSchema)]
+#[serde(untagged)]
+pub enum VoiceMachineToml {
+    /// `"devbox"`, `"me@mac-studio"`, or `"ssh://me@devbox:2222"`.
+    Host(String),
+    /// `{ host = "me@devbox", name = "devbox", codex_bin = "/opt/codex/bin/codex" }`.
+    Table(VoiceMachineTableToml),
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(deny_unknown_fields)]
+pub struct VoiceMachineTableToml {
+    /// Any destination `codex remote attach` accepts.
+    pub host: String,
+    /// The name used in speech. Defaults to the host without its user, port,
+    /// or domain.
+    pub name: Option<String>,
+    /// Codex executable on that machine (default: `codex` on its `PATH`).
+    pub codex_bin: Option<String>,
+}
+
+fn default_realtime_voice_commands() -> bool {
+    true
+}
+
+fn default_realtime_send_delay_ms() -> u64 {
+    5_000
+}
+
+fn default_realtime_speak_answers() -> bool {
+    true
+}
+
+impl Default for RealtimeConfig {
+    fn default() -> Self {
+        Self {
+            version: RealtimeWsVersion::default(),
+            session_type: RealtimeWsMode::default(),
+            transport: RealtimeTransport::default(),
+            voice: None,
+            auto_start: false,
+            voice_commands: default_realtime_voice_commands(),
+            send_delay_ms: default_realtime_send_delay_ms(),
+            speak_answers: default_realtime_speak_answers(),
+            voice_machines: Vec::new(),
+            backend: RealtimeBackend::default(),
+            local: None,
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq, JsonSchema)]
@@ -706,6 +837,39 @@ pub struct RealtimeToml {
     pub session_type: Option<RealtimeWsMode>,
     pub transport: Option<RealtimeTransport>,
     pub voice: Option<RealtimeVoice>,
+    /// Start a voice conversation automatically once the TUI's first thread
+    /// exists. Defaults to `false`; voice-first setups set it to `true`.
+    pub auto_start: Option<bool>,
+    /// Recognize spoken orchestration commands during a voice conversation:
+    /// list, check, steer, and stop agents, and switch models. Defaults to
+    /// `true`; set `false` to send every utterance to the model.
+    pub voice_commands: Option<bool>,
+    /// Local voice (`backend = "local"`): milliseconds a finished utterance
+    /// waits, with a countdown, before it is sent to the agent. Speaking again
+    /// within the wait adds to the message and restarts it; saying "send"
+    /// sends at once and "cancel" drops it. Defaults to 5000; 0 sends each
+    /// utterance at once.
+    pub send_delay_ms: Option<u64>,
+    /// Local voice (`backend = "local"`): read a short summary of each final
+    /// answer aloud (at most two sentences; "Details are on screen." when
+    /// shortened), whether the request was spoken or typed. Defaults to
+    /// `true`; `false` keeps answers on screen only.
+    pub speak_answers: Option<bool>,
+    /// Other machines whose agents voice commands may list, read, steer, and
+    /// stop, over SSH (`ssh HOST -- codex app-server proxy`). Opt-in: machines
+    /// found by `codex remote list` are never contacted unless listed here.
+    /// Each entry is a destination `codex remote attach` accepts, or a table
+    /// `{ host, name, codex_bin }`.
+    pub voice_machines: Option<Vec<VoiceMachineToml>>,
+    /// Voice engine: `"openai"` (default) uses OpenAI's realtime service;
+    /// `"local"` uses local speech-to-text and text-to-speech configured in
+    /// `[realtime.local]`, and sends each transcript as a user turn.
+    pub backend: Option<RealtimeBackend>,
+    /// Local voice engine settings for `backend = "local"`: the `capture`,
+    /// `vad`, `stt`, `tts`, `playback` and `transcripts` tables of
+    /// `codex-local-voice` (see `codex-rs/local-voice/README.md`). Every table
+    /// is optional; unset values use that crate's defaults for this OS.
+    pub local: Option<serde_json::Map<String, serde_json::Value>>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq, JsonSchema)]
@@ -1099,6 +1263,221 @@ mod tests {
                 effective_sandbox_mode(mode, platform, level),
                 expected,
                 "{mode:?}, {platform:?}, {level:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn realtime_auto_start_parses_and_defaults_to_unset() {
+        let config: ConfigToml = toml::from_str("[realtime]\nauto_start = true\n")
+            .expect("realtime auto_start should deserialize");
+        assert_eq!(
+            config.realtime,
+            Some(RealtimeToml {
+                auto_start: Some(true),
+                ..RealtimeToml::default()
+            })
+        );
+
+        let config: ConfigToml =
+            toml::from_str("[realtime]\nversion = \"v2\"\n").expect("realtime should deserialize");
+        assert_eq!(
+            config.realtime.and_then(|realtime| realtime.auto_start),
+            None
+        );
+        assert!(!RealtimeConfig::default().auto_start);
+    }
+
+    #[test]
+    fn realtime_voice_commands_parses_and_defaults_to_on() {
+        let config: ConfigToml = toml::from_str("[realtime]\nvoice_commands = false\n")
+            .expect("realtime voice_commands should deserialize");
+        assert_eq!(
+            config.realtime,
+            Some(RealtimeToml {
+                voice_commands: Some(false),
+                ..RealtimeToml::default()
+            })
+        );
+        assert!(RealtimeConfig::default().voice_commands);
+    }
+
+    #[test]
+    fn realtime_send_delay_parses_and_defaults_to_five_seconds() {
+        let config: ConfigToml = toml::from_str("[realtime]\nsend_delay_ms = 0\n")
+            .expect("realtime send_delay_ms should deserialize");
+        assert_eq!(
+            config.realtime,
+            Some(RealtimeToml {
+                send_delay_ms: Some(0),
+                ..RealtimeToml::default()
+            })
+        );
+        assert_eq!(RealtimeConfig::default().send_delay_ms, 5_000);
+    }
+
+    #[test]
+    fn realtime_speak_answers_parses_and_defaults_to_on() {
+        let config: ConfigToml = toml::from_str("[realtime]\nspeak_answers = false\n")
+            .expect("realtime speak_answers should deserialize");
+        assert_eq!(
+            config.realtime,
+            Some(RealtimeToml {
+                speak_answers: Some(false),
+                ..RealtimeToml::default()
+            })
+        );
+        assert!(RealtimeConfig::default().speak_answers);
+    }
+
+    #[test]
+    fn realtime_voice_machines_parse_strings_and_tables() {
+        let config: ConfigToml = toml::from_str(
+            r#"
+[realtime]
+voice_machines = [
+  "devbox",
+  "me@mac-studio",
+  { host = "ssh://me@10.0.0.7:2222", name = "nas", codex_bin = "/opt/codex/bin/codex" },
+  { host = "laptop" },
+]
+"#,
+        )
+        .expect("realtime voice_machines should deserialize");
+        let machines = config
+            .realtime
+            .and_then(|realtime| realtime.voice_machines)
+            .expect("voice_machines");
+        assert_eq!(
+            machines,
+            vec![
+                VoiceMachineToml::Host("devbox".to_string()),
+                VoiceMachineToml::Host("me@mac-studio".to_string()),
+                VoiceMachineToml::Table(VoiceMachineTableToml {
+                    host: "ssh://me@10.0.0.7:2222".to_string(),
+                    name: Some("nas".to_string()),
+                    codex_bin: Some("/opt/codex/bin/codex".to_string()),
+                }),
+                VoiceMachineToml::Table(VoiceMachineTableToml {
+                    host: "laptop".to_string(),
+                    name: None,
+                    codex_bin: None,
+                }),
+            ]
+        );
+        assert_eq!(
+            machines
+                .into_iter()
+                .map(VoiceMachine::from)
+                .collect::<Vec<_>>(),
+            vec![
+                VoiceMachine {
+                    host: "devbox".to_string(),
+                    name: None,
+                    codex_bin: None,
+                },
+                VoiceMachine {
+                    host: "me@mac-studio".to_string(),
+                    name: None,
+                    codex_bin: None,
+                },
+                VoiceMachine {
+                    host: "ssh://me@10.0.0.7:2222".to_string(),
+                    name: Some("nas".to_string()),
+                    codex_bin: Some("/opt/codex/bin/codex".to_string()),
+                },
+                VoiceMachine {
+                    host: "laptop".to_string(),
+                    name: None,
+                    codex_bin: None,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn realtime_voice_machines_default_to_none_and_reject_unknown_keys() {
+        let config: ConfigToml =
+            toml::from_str("[realtime]\nauto_start = true\n").expect("realtime should deserialize");
+        assert_eq!(
+            config.realtime.and_then(|realtime| realtime.voice_machines),
+            None
+        );
+        assert_eq!(RealtimeConfig::default().voice_machines, Vec::new());
+
+        for invalid in [
+            "[realtime]\nvoice_machines = [{ host = \"devbox\", port = 22 }]\n",
+            "[realtime]\nvoice_machines = [{ name = \"devbox\" }]\n",
+            "[realtime]\nvoice_machines = \"devbox\"\n",
+            "[realtime]\nvoice_machines = [22]\n",
+        ] {
+            assert!(
+                toml::from_str::<ConfigToml>(invalid).is_err(),
+                "should reject {invalid:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn realtime_backend_defaults_to_openai_and_parses_local_settings() {
+        let config: ConfigToml =
+            toml::from_str("[realtime]\nauto_start = true\n").expect("realtime should deserialize");
+        let realtime = config.realtime.expect("realtime");
+        assert_eq!(realtime.backend, None);
+        assert_eq!(realtime.local, None);
+        assert_eq!(RealtimeConfig::default().backend, RealtimeBackend::Openai);
+        assert_eq!(RealtimeConfig::default().local, None);
+
+        let config: ConfigToml = toml::from_str(
+            r#"
+[realtime]
+backend = "local"
+auto_start = true
+
+[realtime.local.capture]
+device = "1"
+
+[realtime.local.stt]
+backend = "command"
+command = ["mlx_whisper", "{wav}", "--output-dir", "{outdir}"]
+timeout_ms = 60000
+
+[realtime.local.tts]
+backend = "command"
+command = ["say", "{text}"]
+
+[realtime.local.vad]
+end_silence_ms = 900
+start_threshold_db = 10.5
+"#,
+        )
+        .expect("realtime backend and local settings should deserialize");
+        let realtime = config.realtime.expect("realtime");
+        assert_eq!(realtime.backend, Some(RealtimeBackend::Local));
+        assert_eq!(realtime.auto_start, Some(true));
+        let local = serde_json::Value::Object(realtime.local.expect("local settings"));
+        assert_eq!(
+            local,
+            serde_json::json!({
+                "capture": { "device": "1" },
+                "stt": {
+                    "backend": "command",
+                    "command": ["mlx_whisper", "{wav}", "--output-dir", "{outdir}"],
+                    "timeout_ms": 60000,
+                },
+                "tts": { "backend": "command", "command": ["say", "{text}"] },
+                "vad": { "end_silence_ms": 900, "start_threshold_db": 10.5 },
+            })
+        );
+
+        for invalid in [
+            "[realtime]\nbackend = \"webrtc\"\n",
+            "[realtime]\nbackend = true\n",
+            "[realtime]\nlocal = \"say\"\n",
+        ] {
+            assert!(
+                toml::from_str::<ConfigToml>(invalid).is_err(),
+                "should reject {invalid:?}"
             );
         }
     }

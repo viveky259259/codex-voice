@@ -72,6 +72,8 @@ mod projectless_tests;
 mod quick_dials_tests;
 #[path = "tests/unavailable_commands_tests.rs"]
 mod unavailable_commands;
+#[path = "tests/voice_commands_tests.rs"]
+mod voice_commands_tests;
 
 #[path = "tests/backend_sessions_tests.rs"]
 mod backend_sessions;
@@ -9256,6 +9258,8 @@ async fn make_test_app() -> Box<App> {
         realtime_replay_order: VecDeque::new(),
         background_voice: None,
         background_voice_error: None,
+        voice_auto_start_attempted: false,
+        voice_commands: Default::default(),
         temporary_structured_requests: HashMap::new(),
         cloud_title_shutdown: Default::default(),
         pending_thread_titles: HashMap::new(),
@@ -9402,6 +9406,8 @@ pub(super) async fn make_test_app_with_channels() -> (
             realtime_replay_order: VecDeque::new(),
             background_voice: None,
             background_voice_error: None,
+            voice_auto_start_attempted: false,
+            voice_commands: Default::default(),
             temporary_structured_requests: HashMap::new(),
             cloud_title_shutdown: Default::default(),
             pending_thread_titles: HashMap::new(),

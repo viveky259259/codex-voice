@@ -2,6 +2,7 @@
 members = [
     "aws-auth",
     "analytics",
+    "anthropic-proxy",
     "agent-graph-store",
     "agent-message-board-client",
     "agent-message-board-host",
@@ -100,9 +101,13 @@ members = [
     "models-manager",
     "network-proxy",
     "ollama",
+    "orchestrator",
     "process-hardening",
     "realtime-webrtc",
     "voice-host",
+    "voice-commands",
+    "local-voice",
+    "claude-agent-backend",
     "protocol",
     "protocol/tests/support",
     "prompts",
@@ -114,6 +119,7 @@ members = [
     "response-debug-context",
     "sandboxing",
     "stdio-to-uds",
+    "tailnet",
     "otel",
     "otel-trace-websocket",
     "tcp-tunnel",
@@ -281,6 +287,9 @@ codex-models-manager = { path = "models-manager" }
 codex-mxc-sandbox = { path = "mxc-sandbox" }
 codex-network-proxy = { path = "network-proxy" }
 codex-ollama = { path = "ollama" }
+codex-orchestrator = { path = "orchestrator" }
+codex-local-voice = { path = "local-voice" }
+codex-claude-agent-backend = { path = "claude-agent-backend" }
 codex-otel = { path = "otel" }
 codex-otel-trace-websocket = { path = "otel-trace-websocket" }
 codex-plugin = { path = "plugin" }
@@ -303,6 +312,7 @@ codex-skills-extension = { path = "ext/skills" }
 codex-skills = { path = "skills" }
 codex-state = { path = "state" }
 codex-stdio-to-uds = { path = "stdio-to-uds" }
+codex-tailnet = { path = "tailnet" }
 codex-terminal-detection = { path = "terminal-detection" }
 codex-test-binary-support = { path = "test-binary-support" }
 codex-thread-store = { path = "thread-store" }
@@ -342,6 +352,7 @@ codex-utils-string = { path = "utils/string" }
 codex-utils-template = { path = "utils/template" }
 codex-user-input = { path = "user-input" }
 codex-user-verification = { path = "user-verification" }
+codex-voice-commands = { path = "voice-commands" }
 codex-workload-identity = { path = "workload-identity" }
 codex-windows-sandbox = { path = "windows-sandbox-rs" }
 codex-windows-sandbox-test-support = { path = "windows-sandbox-rs/tests/support" }

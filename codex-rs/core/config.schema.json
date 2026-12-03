@@ -4604,6 +4604,25 @@
       },
       "type": "object"
     },
+    "RealtimeBackend": {
+      "description": "The engine behind a voice conversation.",
+      "oneOf": [
+        {
+          "description": "OpenAI's realtime service over WebRTC (upstream behavior).",
+          "enum": [
+            "openai"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Local microphone capture, speech-to-text and text-to-speech (`[realtime.local]`); transcripts become ordinary user turns.",
+          "enum": [
+            "local"
+          ],
+          "type": "string"
+        }
+      ]
+    },
     "RealtimeConversationVersion": {
       "enum": [
         "v1",
@@ -4615,6 +4634,33 @@
     "RealtimeToml": {
       "additionalProperties": false,
       "properties": {
+        "auto_start": {
+          "description": "Start a voice conversation automatically once the TUI's first thread exists. Defaults to `false`; voice-first setups set it to `true`.",
+          "type": "boolean"
+        },
+        "backend": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/RealtimeBackend"
+            }
+          ],
+          "description": "Voice engine: `\"openai\"` (default) uses OpenAI's realtime service; `\"local\"` uses local speech-to-text and text-to-speech configured in `[realtime.local]`, and sends each transcript as a user turn."
+        },
+        "local": {
+          "additionalProperties": true,
+          "description": "Local voice engine settings for `backend = \"local\"`: the `capture`, `vad`, `stt`, `tts`, `playback` and `transcripts` tables of `codex-local-voice` (see `codex-rs/local-voice/README.md`). Every table is optional; unset values use that crate's defaults for this OS.",
+          "type": "object"
+        },
+        "send_delay_ms": {
+          "description": "Local voice (`backend = \"local\"`): milliseconds a finished utterance waits, with a countdown, before it is sent to the agent. Speaking again within the wait adds to the message and restarts it; saying \"send\" sends at once and \"cancel\" drops it. Defaults to 5000; 0 sends each utterance at once.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "speak_answers": {
+          "description": "Local voice (`backend = \"local\"`): read a short summary of each final answer aloud (at most two sentences; \"Details are on screen.\" when shortened), whether the request was spoken or typed. Defaults to `true`; `false` keeps answers on screen only.",
+          "type": "boolean"
+        },
         "transport": {
           "$ref": "#/definitions/RealtimeTransport"
         },
@@ -4626,6 +4672,17 @@
         },
         "voice": {
           "$ref": "#/definitions/RealtimeVoice"
+        },
+        "voice_commands": {
+          "description": "Recognize spoken orchestration commands during a voice conversation: list, check, steer, and stop agents, and switch models. Defaults to `true`; set `false` to send every utterance to the model.",
+          "type": "boolean"
+        },
+        "voice_machines": {
+          "description": "Other machines whose agents voice commands may list, read, steer, and stop, over SSH (`ssh HOST -- codex app-server proxy`). Opt-in: machines found by `codex remote list` are never contacted unless listed here. Each entry is a destination `codex remote attach` accepts, or a table `{ host, name, codex_bin }`.",
+          "items": {
+            "$ref": "#/definitions/VoiceMachineToml"
+          },
+          "type": "array"
         }
       },
       "type": "object"
@@ -7822,6 +7879,44 @@
         "high"
       ],
       "type": "string"
+    },
+    "VoiceMachineTableToml": {
+      "additionalProperties": false,
+      "properties": {
+        "codex_bin": {
+          "description": "Codex executable on that machine (default: `codex` on its `PATH`).",
+          "type": "string"
+        },
+        "host": {
+          "description": "Any destination `codex remote attach` accepts.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The name used in speech. Defaults to the host without its user, port, or domain.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "host"
+      ],
+      "type": "object"
+    },
+    "VoiceMachineToml": {
+      "anyOf": [
+        {
+          "description": "`\"devbox\"`, `\"me@mac-studio\"`, or `\"ssh://me@devbox:2222\"`.",
+          "type": "string"
+        },
+        {
+          "allOf": [
+            {
+              "$ref": "#/definitions/VoiceMachineTableToml"
+            }
+          ],
+          "description": "`{ host = \"me@devbox\", name = \"devbox\", codex_bin = \"/opt/codex/bin/codex\" }`."
+        }
+      ],
+      "description": "One `[realtime] voice_machines` entry: a destination string, or a table that also names the machine or its remote Codex binary."
     },
     "WebSearchContextSize": {
       "enum": [

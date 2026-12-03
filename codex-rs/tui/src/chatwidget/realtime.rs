@@ -4,9 +4,13 @@
 //! Speech recovery suppresses stale queued answers while preserving unspoken text fallbacks.
 
 mod failure_metrics;
+mod local_voice;
 mod recording_controls;
 mod session_lock;
 mod transcript_replay;
+mod voice_approval;
+mod voice_commands;
+mod voice_status;
 
 pub(crate) use failure_metrics::RealtimeFailureCause;
 
@@ -183,6 +187,10 @@ pub(super) struct RealtimeConversationUiState {
     delegated_reasoning_turns: VecDeque<String>,
     pub(super) agent_items: HashMap<(String, String), RealtimeAgentItemOrigin>,
     pending_speech: VecDeque<PendingRealtimeSpeech>,
+    // Boxed so voice-first state does not grow every `ChatWidget` move.
+    voice_controls: Box<voice_status::VoiceControlState>,
+    /// The local voice engine (`[realtime] backend = "local"`) while it runs.
+    local: Option<Box<local_voice::LocalVoiceSession>>,
 }
 
 impl RealtimeConversationUiState {
@@ -244,6 +252,27 @@ pub(crate) fn realtime_delegation_display_text(input: &str) -> String {
         .replace("&amp;", "&")
 }
 
+#[cfg(test)]
+thread_local! {
+    static VOICE_SUPPORT_OVERRIDE: std::cell::Cell<Option<bool>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// Whether this build can run local voice media.
+pub(crate) fn realtime_voice_supported() -> bool {
+    #[cfg(test)]
+    if let Some(supported) = VOICE_SUPPORT_OVERRIDE.with(std::cell::Cell::get) {
+        return supported;
+    }
+    RealtimeWebrtcSession::is_supported()
+}
+
+/// Pretend the voice runtime is (or is not) packaged on this test thread.
+#[cfg(test)]
+pub(crate) fn set_realtime_voice_supported_for_test(supported: Option<bool>) {
+    VOICE_SUPPORT_OVERRIDE.with(|cell| cell.set(supported));
+}
+
 fn realtime_input_fingerprint(input: &str) -> (usize, u64) {
     let input = input.trim();
     let mut hasher = DefaultHasher::new();
@@ -294,7 +323,7 @@ impl ChatWidget {
             return;
         }
 
-        if !RealtimeWebrtcSession::is_supported() {
+        if !self.local_voice_selected() && !realtime_voice_supported() {
             self.add_error_message(
                 "Voice requires macOS, an MSVC-based Windows build, or a glibc-based Linux build."
                     .to_string(),
@@ -313,6 +342,10 @@ impl ChatWidget {
     }
 
     fn start_realtime_conversation(&mut self, thread_id: ThreadId) {
+        if self.local_voice_selected() {
+            self.start_local_voice_conversation(thread_id);
+            return;
+        }
         let Some(audio) = self.realtime_audio_settings() else {
             return;
         };
@@ -369,6 +402,12 @@ impl ChatWidget {
             self.realtime_conversation.phase,
             RealtimeConversationPhase::Inactive | RealtimeConversationPhase::Stopping
         ) {
+            return;
+        }
+        if self.local_voice_running() {
+            self.reset_realtime_conversation();
+            self.add_info_message("Voice conversation ended.".to_string(), /*hint*/ None);
+            self.request_redraw();
             return;
         }
         self.capture_realtime_session_duration();
@@ -609,6 +648,7 @@ impl ChatWidget {
             "Voice conversation started.".to_string(),
             Some("Use /voice mute to mute or /voice to stop.".to_string()),
         );
+        self.request_voice_command_refresh();
     }
 
     pub(crate) fn is_current_realtime_attempt(
@@ -625,6 +665,10 @@ impl ChatWidget {
     }
 
     pub(super) fn note_realtime_typed_input(&mut self, text: &str) {
+        if self.local_voice_running() {
+            // Local turns are attributed to voice when their user item arrives.
+            return;
+        }
         self.invalidate_realtime_voice_input();
         if self.realtime_conversation.phase == RealtimeConversationPhase::Active {
             self.realtime_conversation.pending_typed_input = Some(text.to_string());
@@ -672,6 +716,9 @@ impl ChatWidget {
             }
             return;
         }
+        if self.note_local_voice_user_item(turn_id, items) {
+            return;
+        }
         let matches_local_typed_input = self
             .realtime_conversation
             .pending_typed_input
@@ -687,6 +734,9 @@ impl ChatWidget {
         if let Some(input) = realtime_delegation_input(items)
             && !matches_local_typed_input
         {
+            if self.consume_realtime_voice_control_handoff(turn_id, input) {
+                return;
+            }
             let transcript_tail_flush = items.iter().any(|item| {
                 matches!(item, UserInput::Text { text, .. }
                     if text.contains("<source>transcript_tail_flush</source>"))
@@ -1105,6 +1155,26 @@ impl ChatWidget {
             .pending_speech
             .iter()
             .any(|delivery| delivery.state == PendingSpeechState::Queued(delivery_id))
+            || self.is_realtime_status_speech(delivery_id)
+    }
+
+    /// Whether a queued speech request still belongs to the live call.
+    ///
+    /// Status prompts are spoken for the call itself, so a newer voice or typed
+    /// input does not make them stale; answers must still match their input.
+    pub(crate) fn may_deliver_realtime_speech(
+        &self,
+        thread_id: ThreadId,
+        attempt_id: u64,
+        input_generation: u64,
+        delivery_id: u64,
+    ) -> bool {
+        if self.is_realtime_status_speech(delivery_id) {
+            return self.realtime_conversation.phase == RealtimeConversationPhase::Active
+                && self.realtime_conversation.thread_id == Some(thread_id)
+                && self.realtime_conversation.attempt_id == attempt_id;
+        }
+        self.is_current_realtime_attempt(thread_id, attempt_id, input_generation)
     }
 
     pub(crate) fn take_undelivered_realtime_speech_for_replay(
@@ -1218,6 +1288,7 @@ impl ChatWidget {
     }
 
     pub(crate) fn accept_realtime_speech(&mut self, delivery_id: u64) {
+        self.forget_realtime_status_speech(delivery_id);
         if let Some(delivery) = self
             .realtime_conversation
             .pending_speech
@@ -1232,6 +1303,10 @@ impl ChatWidget {
     }
 
     pub(crate) fn restore_undelivered_realtime_speech(&mut self, delivery_id: u64) {
+        // Status prompts are already visible in the approval prompt or history.
+        if self.forget_realtime_status_speech(delivery_id) {
+            return;
+        }
         if self.app_event_tx.voice_only.load(Ordering::Relaxed) {
             return;
         }
@@ -1305,6 +1380,9 @@ impl ChatWidget {
     }
 
     fn forget_realtime_turn_origin(&mut self, turn_id: &str) {
+        if let Some(local) = self.realtime_conversation.local.as_mut() {
+            local.forget_turn(turn_id);
+        }
         self.realtime_conversation.turn_origins.remove(turn_id);
         self.realtime_conversation
             .delegated_reasoning_turns
@@ -1600,6 +1678,12 @@ impl ChatWidget {
                 .assistant_caption_started_after_speech_queue = false;
         }
         let voice_input_fingerprint = (role == "user").then(|| realtime_input_fingerprint(&text));
+        // The generation that owned in-flight work before this utterance began.
+        let pre_utterance_generation = match self.realtime_conversation.transcript_input_generation
+        {
+            Some(generation) => generation.wrapping_sub(/*rhs*/ 1),
+            None => self.realtime_conversation.input_generation,
+        };
         if role == "user" {
             match self
                 .realtime_conversation
@@ -1684,6 +1768,9 @@ impl ChatWidget {
                 .push_back(cell);
             self.bump_active_cell_revision();
             self.flush_realtime_transcript_history();
+        }
+        if role == "user" && has_text {
+            self.on_realtime_user_utterance(&text, pre_utterance_generation);
         }
     }
 
@@ -1903,6 +1990,10 @@ impl ChatWidget {
         }
         if let Some(handle) = self.realtime_conversation.handle.take() {
             handle.close();
+        }
+        // Kills the local engine's capture, speech-to-text and player children.
+        if let Some(local) = self.realtime_conversation.local.take() {
+            local.shutdown_in_background();
         }
         // Direct resets (for example, switching to a resumed thread) do not
         // pass through the normal stop/close transcript flush.

@@ -4848,6 +4848,20 @@ impl Config {
                         session_type: realtime.session_type.unwrap_or(defaults.session_type),
                         transport: realtime.transport.unwrap_or(defaults.transport),
                         voice: realtime.voice,
+                        auto_start: realtime.auto_start.unwrap_or(defaults.auto_start),
+                        voice_commands: realtime
+                            .voice_commands
+                            .unwrap_or(defaults.voice_commands),
+                        send_delay_ms: realtime.send_delay_ms.unwrap_or(defaults.send_delay_ms),
+                        speak_answers: realtime.speak_answers.unwrap_or(defaults.speak_answers),
+                        voice_machines: realtime
+                            .voice_machines
+                            .unwrap_or_default()
+                            .into_iter()
+                            .map(Into::into)
+                            .collect(),
+                        backend: realtime.backend.unwrap_or(defaults.backend),
+                        local: realtime.local,
                     }
                 }),
             experimental_realtime_ws_backend_prompt: cfg.experimental_realtime_ws_backend_prompt,

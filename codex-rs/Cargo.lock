@@ -2057,6 +2057,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "codex-anthropic-proxy"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "base64 0.22.1",
+ "bytes",
+ "clap",
+ "codex-api",
+ "codex-process-hardening",
+ "codex-protocol",
+ "codex-utils-rustls-provider",
+ "ctor 0.6.3",
+ "eventsource-stream",
+ "futures",
+ "pretty_assertions",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
+]
+
+[[package]]
 name = "codex-api"
 version = "0.0.0"
 dependencies = [
@@ -2570,6 +2596,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "codex-claude-agent-backend"
+version = "0.0.0"
+dependencies = [
+ "codex-app-server-client",
+ "codex-app-server-protocol",
+ "codex-protocol",
+ "codex-utils-absolute-path",
+ "codex-utils-path-uri",
+ "pretty_assertions",
+ "serde",
+ "serde_json",
+ "similar",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "codex-cli"
 version = "0.0.0"
 dependencies = [
@@ -2622,6 +2667,7 @@ dependencies = [
  "codex-skills-extension",
  "codex-state",
  "codex-stdio-to-uds",
+ "codex-tailnet",
  "codex-tcp-tunnel",
  "codex-terminal-detection",
  "codex-thread-store",
@@ -4117,6 +4163,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "codex-local-voice"
+version = "0.0.0"
+dependencies = [
+ "axum",
+ "futures",
+ "libc",
+ "pretty_assertions",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.18",
+ "tokio",
+ "toml 0.9.11+spec-1.1.0",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "codex-login"
 version = "0.0.0"
 dependencies = [
@@ -4589,6 +4654,18 @@ dependencies = [
  "tokio",
  "tracing",
  "wiremock",
+]
+
+[[package]]
+name = "codex-orchestrator"
+version = "0.0.0"
+dependencies = [
+ "codex-voice-commands",
+ "futures",
+ "pretty_assertions",
+ "serde",
+ "thiserror 2.0.18",
+ "tokio",
 ]
 
 [[package]]
@@ -5138,6 +5215,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "codex-tailnet"
+version = "0.0.0"
+dependencies = [
+ "dirs",
+ "pretty_assertions",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.18",
+ "tokio",
+]
+
+[[package]]
 name = "codex-tcp-tunnel"
 version = "0.0.0"
 dependencies = [
@@ -5267,6 +5357,7 @@ dependencies = [
  "codex-arg0",
  "codex-backend-client",
  "codex-build-info",
+ "codex-claude-agent-backend",
  "codex-cloud-config",
  "codex-config",
  "codex-connectors",
@@ -5280,6 +5371,7 @@ dependencies = [
  "codex-history",
  "codex-http-client",
  "codex-install-context",
+ "codex-local-voice",
  "codex-login",
  "codex-mcp",
  "codex-mermaid",
@@ -5287,6 +5379,7 @@ dependencies = [
  "codex-model-provider",
  "codex-model-provider-info",
  "codex-models-manager",
+ "codex-orchestrator",
  "codex-otel",
  "codex-plugin",
  "codex-prompts",
@@ -5298,6 +5391,7 @@ dependencies = [
  "codex-shell-command",
  "codex-skills",
  "codex-state",
+ "codex-tailnet",
  "codex-terminal-detection",
  "codex-uds",
  "codex-user-input",
@@ -5315,6 +5409,7 @@ dependencies = [
  "codex-utils-sandbox-summary",
  "codex-utils-sleep-inhibitor",
  "codex-utils-string",
+ "codex-voice-commands",
  "codex-windows-sandbox",
  "codex-worktree",
  "color-eyre",
@@ -5326,6 +5421,7 @@ dependencies = [
  "dirs",
  "dunce",
  "futures",
+ "gethostname",
  "http 1.4.0",
  "image",
  "insta",
@@ -5745,6 +5841,14 @@ version = "0.0.0"
 dependencies = [
  "pretty_assertions",
  "v8",
+]
+
+[[package]]
+name = "codex-voice-commands"
+version = "0.0.0"
+dependencies = [
+ "pretty_assertions",
+ "serde",
 ]
 
 [[package]]

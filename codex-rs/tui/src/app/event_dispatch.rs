@@ -12,6 +12,7 @@ use super::*;
 use crate::app_event::CapturedSideStream;
 use crate::app_event::RecapTrigger;
 use crate::app_event::ThreadTitleDestination;
+use crate::app_event::VoiceControl;
 use crate::app_server_session::ForkGoalContinuation;
 use crate::app_server_session::ThreadSettingsOwner;
 use crate::app_server_session::UnsupportedLegacyPermissionProfile;
@@ -2565,14 +2566,75 @@ impl App {
             AppEvent::RealtimeConversationStateChanged => {
                 self.repaint_agents_overview();
             }
+            AppEvent::VoiceControl { thread_id, control: VoiceControl::AutoStart } => {
+                if thread_id.is_some() && thread_id == self.chat_widget.thread_id() {
+                    self.control_voice(VoiceControl::AutoStart);
+                }
+            }
             AppEvent::VoiceControl { thread_id, control } => {
                 if thread_id == self.chat_widget.thread_id() || self.voice_owner_thread_id().is_some() {
                     self.control_voice(control);
                 }
             }
+            AppEvent::VoiceCommand {
+                thread_id,
+                seq,
+                transcript,
+                approval_prompt_open,
+            } => {
+                self.submit_voice_command(
+                    app_server,
+                    thread_id,
+                    seq,
+                    super::voice_commands::VoiceCommandJob::Utterance {
+                        transcript,
+                        approval_prompt_open,
+                    },
+                );
+            }
+            AppEvent::VoiceCommandCancel { thread_id, seq } => {
+                self.submit_voice_command(
+                    app_server,
+                    thread_id,
+                    seq,
+                    super::voice_commands::VoiceCommandJob::Cancel,
+                );
+            }
+            AppEvent::VoiceCommandRefresh { thread_id, seq } => {
+                self.submit_voice_command(
+                    app_server,
+                    thread_id,
+                    seq,
+                    super::voice_commands::VoiceCommandJob::Refresh,
+                );
+            }
+            AppEvent::VoiceCommandResult { thread_id, result } => {
+                self.handle_voice_command_result(thread_id, result);
+            }
+            AppEvent::RemoteApproval(event) => {
+                self.handle_remote_approval_event(*event);
+            }
             AppEvent::RealtimeSessionLockStopped { thread_id } => {
                 if let Some(owner) = self.voice_widget_for_thread(thread_id) {
                     owner.stop_if_session_locked();
+                }
+            }
+            AppEvent::LocalVoice {
+                thread_id,
+                attempt_id,
+                event,
+            } => {
+                if let Some(owner) = self.voice_widget_for_thread(thread_id) {
+                    owner.on_local_voice_event(attempt_id, event);
+                }
+            }
+            AppEvent::LocalVoiceSendTick {
+                thread_id,
+                attempt_id,
+                countdown,
+            } => {
+                if let Some(owner) = self.voice_widget_for_thread(thread_id) {
+                    owner.on_local_voice_send_tick(attempt_id, countdown);
                 }
             }
             AppEvent::RealtimeWebrtcOfferCreated {
@@ -3590,8 +3652,18 @@ impl App {
                 );
             }
             AppEvent::SelectAgentThread(thread_id) => {
-                self.select_agent_thread(tui, app_server, thread_id)
-                    .await?;
+                if let Some(machine) = self
+                    .voice_commands
+                    .remote_approvals
+                    .machine_of(thread_id)
+                {
+                    // An approval from another machine has no thread here.
+                    let message = format!("That agent runs on {machine}; answer it here or there.");
+                    self.chat_widget.add_info_message(message, /*hint*/ None);
+                } else {
+                    self.select_agent_thread(tui, app_server, thread_id)
+                        .await?;
+                }
             }
             AppEvent::StartSide {
                 parent_thread_id,

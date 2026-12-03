@@ -69,6 +69,32 @@ use ratatui::text::Span;
 use ratatui::widgets::Paragraph;
 use ratatui::widgets::Wrap;
 
+/// Separates machine and agent in the thread label of a request from an agent
+/// on another machine ("devbox · build").
+pub(crate) const REMOTE_LABEL_SEPARATOR: &str = " · ";
+
+/// The thread label of a request from `agent` on `machine`.
+pub(crate) fn remote_thread_label(machine: &str, agent: &str) -> String {
+    format!("{machine}{REMOTE_LABEL_SEPARATOR}{agent}")
+}
+
+/// The [`ApprovalRequest::voice_key`] of the prompt a resolution dismisses.
+pub(crate) fn resolved_voice_key(request: &ResolvedAppServerRequest) -> Option<String> {
+    match request {
+        ResolvedAppServerRequest::ExecApproval { thread_id, id } => {
+            Some(format!("exec:{thread_id}:{id}"))
+        }
+        ResolvedAppServerRequest::PermissionsApproval { thread_id, id } => {
+            Some(format!("permissions:{thread_id}:{id}"))
+        }
+        ResolvedAppServerRequest::FileChangeApproval { thread_id, id } => {
+            Some(format!("patch:{thread_id}:{id}"))
+        }
+        ResolvedAppServerRequest::UserInput { .. }
+        | ResolvedAppServerRequest::McpElicitation { .. } => None,
+    }
+}
+
 /// Request coming from the agent that needs user approval.
 #[derive(Clone, Debug)]
 pub(crate) enum ApprovalRequest {
@@ -135,7 +161,7 @@ impl ApprovalRequest {
         }
     }
 
-    pub(super) fn thread_id(&self) -> ThreadId {
+    pub(crate) fn thread_id(&self) -> ThreadId {
         match self {
             ApprovalRequest::Exec(request) => request.thread_id,
             ApprovalRequest::Permissions(request) => request.thread_id,
@@ -150,6 +176,31 @@ impl ApprovalRequest {
             ApprovalRequest::Permissions(request) => request.thread_label.as_deref(),
             ApprovalRequest::ApplyPatch(request) => request.thread_label.as_deref(),
             ApprovalRequest::McpElicitation(request) => request.thread_label.as_deref(),
+        }
+    }
+
+    /// The machine and agent of a request from another machine, read from its
+    /// `"<machine> · <agent>"` thread label. `None` for this machine's requests.
+    pub(crate) fn remote_origin(&self) -> Option<(&str, &str)> {
+        self.thread_label()?
+            .split_once(REMOTE_LABEL_SEPARATOR)
+            .filter(|(machine, agent)| !machine.is_empty() && !agent.is_empty())
+    }
+
+    /// Stable identity used to tie a spoken confirmation to one prompt.
+    pub(crate) fn voice_key(&self) -> String {
+        match self {
+            ApprovalRequest::Exec(request) => format!("exec:{}:{}", request.thread_id, request.id),
+            ApprovalRequest::Permissions(request) => {
+                format!("permissions:{}:{}", request.thread_id, request.call_id)
+            }
+            ApprovalRequest::ApplyPatch(request) => {
+                format!("patch:{}:{}", request.thread_id, request.id)
+            }
+            ApprovalRequest::McpElicitation(request) => format!(
+                "elicitation:{}:{}:{}",
+                request.thread_id, request.server_name, request.request_id
+            ),
         }
     }
 
@@ -180,6 +231,30 @@ impl ApprovalRequest {
             _ => false,
         }
     }
+}
+
+/// A decision chosen by voice instead of a key press.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum VoiceApprovalDecision {
+    ApproveOnce,
+    ApproveForSession,
+    /// Decline and let the turn continue; falls back to aborting when the
+    /// prompt has no plain decline option.
+    Deny,
+    /// Decline and stop the turn.
+    Abort,
+}
+
+/// One option of the visible approval prompt, as a spoken answer can name it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct VoiceApprovalOption {
+    /// The label shown in the prompt, e.g. "No, continue without permissions".
+    pub(crate) label: String,
+    /// Its letter shortcuts, lowercase, e.g. `d` for "(d)".
+    pub(crate) keys: Vec<char>,
+    /// Whether choosing it grants anything. Such options need a spoken
+    /// "confirm" before they are applied; refusals apply at once.
+    pub(crate) approves: bool,
 }
 
 /// Modal overlay asking the user to approve or deny one or more requests.
@@ -511,6 +586,68 @@ impl ApprovalOverlay {
         );
     }
 
+    fn voice_option_index(&self, decision: VoiceApprovalDecision) -> Option<usize> {
+        if self.current_complete || self.done || self.current_request.is_none() {
+            return None;
+        }
+        let matches = |decision: VoiceApprovalDecision, option: &ApprovalDecision| {
+            use VoiceApprovalDecision::*;
+            match (decision, option) {
+                (ApproveOnce, ApprovalDecision::Command(choice)) => {
+                    *choice == CommandExecutionApprovalDecision::Accept
+                }
+                (ApproveOnce, ApprovalDecision::FileChange(choice)) => {
+                    *choice == FileChangeApprovalDecision::Accept
+                }
+                (ApproveOnce, ApprovalDecision::Permissions(choice)) => {
+                    matches!(choice, PermissionsDecision::GrantForTurn)
+                }
+                (ApproveOnce, ApprovalDecision::McpElicitation(choice)) => {
+                    *choice == McpServerElicitationAction::Accept
+                }
+                (ApproveForSession, ApprovalDecision::Command(choice)) => {
+                    *choice == CommandExecutionApprovalDecision::AcceptForSession
+                }
+                (ApproveForSession, ApprovalDecision::FileChange(choice)) => {
+                    *choice == FileChangeApprovalDecision::AcceptForSession
+                }
+                (ApproveForSession, ApprovalDecision::Permissions(choice)) => {
+                    matches!(choice, PermissionsDecision::GrantForSession)
+                }
+                (ApproveForSession, ApprovalDecision::McpElicitation(_)) => false,
+                (Deny, ApprovalDecision::Command(choice)) => {
+                    *choice == CommandExecutionApprovalDecision::Decline
+                }
+                (Deny, ApprovalDecision::McpElicitation(choice)) => {
+                    *choice == McpServerElicitationAction::Decline
+                }
+                (Deny | Abort, ApprovalDecision::Permissions(choice)) => {
+                    matches!(choice, PermissionsDecision::Deny)
+                }
+                (Deny, ApprovalDecision::FileChange(_)) => false,
+                (Abort, ApprovalDecision::Command(choice)) => {
+                    *choice == CommandExecutionApprovalDecision::Cancel
+                }
+                (Abort, ApprovalDecision::FileChange(choice)) => {
+                    *choice == FileChangeApprovalDecision::Cancel
+                }
+                (Abort, ApprovalDecision::McpElicitation(choice)) => {
+                    *choice == McpServerElicitationAction::Cancel
+                }
+            }
+        };
+        let find = |decision| {
+            self.options
+                .iter()
+                .position(|option| matches(decision, &option.decision))
+        };
+        find(decision).or_else(|| {
+            (decision == VoiceApprovalDecision::Deny)
+                .then(|| find(VoiceApprovalDecision::Abort))
+                .flatten()
+        })
+    }
+
     fn advance_queue(&mut self) {
         if let Some(next) = self.queue.pop() {
             self.set_current(next);
@@ -637,6 +774,63 @@ impl BottomPaneView for ApprovalOverlay {
     ) -> Option<ApprovalRequest> {
         self.enqueue_request(request);
         None
+    }
+
+    fn current_approval_request(&self) -> Option<&ApprovalRequest> {
+        if self.current_complete || self.done {
+            return None;
+        }
+        self.current_request.as_ref()
+    }
+
+    fn offers_voice_approval(&self, decision: VoiceApprovalDecision) -> bool {
+        self.voice_option_index(decision).is_some()
+    }
+
+    fn apply_voice_approval(&mut self, decision: VoiceApprovalDecision) -> bool {
+        let Some(index) = self.voice_option_index(decision) else {
+            return false;
+        };
+        self.apply_selection(index);
+        true
+    }
+
+    fn voice_approval_options(&self) -> Vec<VoiceApprovalOption> {
+        if self.current_complete || self.done || self.current_request.is_none() {
+            return Vec::new();
+        }
+        self.options
+            .iter()
+            .map(|option| VoiceApprovalOption {
+                label: option.label.clone(),
+                keys: option
+                    .shortcuts
+                    .iter()
+                    .filter_map(|shortcut| match shortcut.parts() {
+                        (KeyCode::Char(key), modifiers)
+                            if modifiers == KeyModifiers::NONE
+                                || modifiers == KeyModifiers::SHIFT =>
+                        {
+                            Some(key.to_ascii_lowercase())
+                        }
+                        _ => None,
+                    })
+                    .collect(),
+                approves: option.decision.approves(),
+            })
+            .collect()
+    }
+
+    fn apply_voice_approval_option(&mut self, index: usize) -> bool {
+        if self.current_complete
+            || self.done
+            || self.current_request.is_none()
+            || index >= self.options.len()
+        {
+            return false;
+        }
+        self.apply_selection(index);
+        true
     }
 
     fn dismiss_app_server_request(&mut self, request: &ResolvedAppServerRequest) -> bool {
@@ -832,6 +1026,38 @@ enum ApprovalDecision {
     FileChange(FileChangeApprovalDecision),
     Permissions(PermissionsDecision),
     McpElicitation(McpServerElicitationAction),
+}
+
+impl ApprovalDecision {
+    /// Whether this choice grants anything. Anything that is not a plain
+    /// refusal counts, so a new kind of grant still asks for confirmation.
+    fn approves(&self) -> bool {
+        match self {
+            ApprovalDecision::Command(decision) => {
+                !matches!(
+                    decision,
+                    CommandExecutionApprovalDecision::Decline
+                        | CommandExecutionApprovalDecision::Cancel
+                ) && !matches!(
+                    decision,
+                    CommandExecutionApprovalDecision::ApplyNetworkPolicyAmendment {
+                        network_policy_amendment,
+                    } if matches!(network_policy_amendment.action, NetworkPolicyRuleAction::Deny)
+                )
+            }
+            ApprovalDecision::FileChange(decision) => !matches!(
+                decision,
+                FileChangeApprovalDecision::Decline | FileChangeApprovalDecision::Cancel
+            ),
+            ApprovalDecision::Permissions(decision) => {
+                !matches!(decision, PermissionsDecision::Deny)
+            }
+            ApprovalDecision::McpElicitation(action) => !matches!(
+                action,
+                McpServerElicitationAction::Decline | McpServerElicitationAction::Cancel
+            ),
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -2062,6 +2288,56 @@ mod tests {
             saw_op,
             "expected permission approval decision to emit a session-scoped response"
         );
+    }
+
+    #[test]
+    fn voice_sees_permission_options_with_their_letters() {
+        let (tx, mut rx) = unbounded_channel::<AppEvent>();
+        let tx = AppEventSender::new(tx);
+        let mut view = make_overlay(make_permissions_request(), tx, Features::with_defaults());
+
+        let options = view.voice_approval_options();
+        assert_eq!(
+            options
+                .iter()
+                .map(|option| (option.label.as_str(), option.keys.clone(), option.approves))
+                .collect::<Vec<_>>(),
+            vec![
+                (
+                    "Yes, grant these permissions for this turn",
+                    vec!['y'],
+                    true
+                ),
+                (
+                    "Yes, grant for this turn with strict auto review",
+                    vec!['r'],
+                    true
+                ),
+                (
+                    "Yes, grant these permissions for this session",
+                    vec!['a'],
+                    true
+                ),
+                ("No, continue without permissions", vec!['d'], false),
+            ]
+        );
+        assert!(!view.apply_voice_approval_option(4));
+
+        assert!(view.apply_voice_approval_option(3));
+
+        let mut saw_op = false;
+        while let Ok(ev) = rx.try_recv() {
+            if let AppEvent::SubmitThreadOp {
+                op: Op::RequestPermissionsResponse { response, .. },
+                ..
+            } = ev
+            {
+                assert!(response.permissions.is_empty());
+                saw_op = true;
+            }
+        }
+        assert!(saw_op, "expected the voice choice to deny the permissions");
+        assert!(view.voice_approval_options().is_empty());
     }
 
     #[test]

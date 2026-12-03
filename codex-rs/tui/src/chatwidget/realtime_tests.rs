@@ -72,6 +72,24 @@ pub(crate) fn start_voice_attempt_for_test(
     chat.realtime_conversation.phase = RealtimeConversationPhase::Starting;
 }
 
+/// A final user transcript, delivered as the realtime API delivers it.
+pub(crate) fn say_for_test(chat: &mut ChatWidget, text: &str) {
+    chat.on_realtime_transcript_delta("user".to_string(), text.to_string());
+    chat.on_realtime_transcript_done("user".to_string(), text.to_string());
+}
+
+/// The visible approval prompt's thread id and label.
+pub(crate) fn visible_approval_for_test(chat: &ChatWidget) -> Option<(ThreadId, Option<String>)> {
+    chat.bottom_pane.current_approval_request().map(|request| {
+        (
+            request.thread_id(),
+            request
+                .remote_origin()
+                .map(|(machine, agent)| format!("{machine} · {agent}")),
+        )
+    })
+}
+
 pub(crate) fn activate_voice_for_thread(chat: &mut ChatWidget, thread_id: ThreadId) {
     chat.thread_id = Some(thread_id);
     chat.realtime_conversation.phase = RealtimeConversationPhase::Active;
@@ -161,6 +179,8 @@ fn finish_turn(
 
 #[path = "realtime_tests/caption_replay.rs"]
 mod caption_replay;
+#[path = "realtime_tests/claude_code_approvals.rs"]
+mod claude_code_approvals;
 #[path = "realtime_tests/handoff_privacy.rs"]
 mod handoff_privacy;
 #[path = "realtime_tests/handoffs.rs"]
@@ -171,3 +191,9 @@ mod lifecycle;
 mod speech_recovery;
 #[path = "realtime_tests/transcripts.rs"]
 mod transcripts;
+#[path = "realtime_tests/voice_approvals.rs"]
+mod voice_approvals;
+#[path = "realtime_tests/voice_auto_start.rs"]
+mod voice_auto_start;
+#[path = "realtime_tests/voice_commands.rs"]
+mod voice_commands;

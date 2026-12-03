@@ -23,6 +23,7 @@ use codex_config::config_toml::AutoReviewToml;
 use codex_config::config_toml::ConfigToml;
 use codex_config::config_toml::ExperimentalRequestUserInput;
 use codex_config::config_toml::ProjectConfig;
+use codex_config::config_toml::RealtimeBackend;
 use codex_config::config_toml::RealtimeConfig;
 use codex_config::config_toml::RealtimeToml;
 use codex_config::config_toml::RealtimeTransport;
@@ -14008,6 +14009,13 @@ voice = "cedar"
             session_type: Some(RealtimeWsMode::Transcription),
             transport: Some(RealtimeTransport::WebRtc),
             voice: Some(RealtimeVoice::Cedar),
+            auto_start: None,
+            voice_commands: None,
+            send_delay_ms: None,
+            speak_answers: None,
+            voice_machines: None,
+            backend: None,
+            local: None,
         })
     );
 
@@ -14026,6 +14034,13 @@ voice = "cedar"
             session_type: RealtimeWsMode::Transcription,
             transport: RealtimeTransport::WebRtc,
             voice: Some(RealtimeVoice::Cedar),
+            auto_start: false,
+            voice_commands: true,
+            send_delay_ms: 5_000,
+            speak_answers: true,
+            voice_machines: Vec::new(),
+            backend: RealtimeBackend::Openai,
+            local: None,
         }
     );
     Ok(())

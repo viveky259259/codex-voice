@@ -80,6 +80,26 @@ impl App {
                 .apply_thread_name_suggestion(thread_id, request_id, /*suggestion*/ None);
             return;
         }
+        // A Claude Code session has one `claude` process: the temporary
+        // thread/start a model-generated title needs would replace it and stop
+        // the running turn. Use the local fallback title instead.
+        if crate::agent_backend::is_claude_code() {
+            match destination {
+                ThreadTitleDestination::Automatic => {
+                    if !self.side_threads.contains_key(&thread_id)
+                        && let Some(title) = fallback_thread_title(source_text)
+                    {
+                        self.chat_widget.display_thread_name(thread_id, title);
+                    }
+                }
+                ThreadTitleDestination::RenameSuggestion { request_id } => {
+                    self.chat_widget.apply_thread_name_suggestion(
+                        thread_id, request_id, /*suggestion*/ None,
+                    );
+                }
+            }
+            return;
+        }
         let std::collections::hash_map::Entry::Vacant(entry) =
             self.pending_thread_titles.entry((thread_id, destination))
         else {
@@ -363,15 +383,36 @@ fn fallback_thread_title(message: &str) -> Option<String> {
             _ => {}
         }
     }
-    let mut title = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let mut chars = title.char_indices().skip(MAX_CHARS - 1);
-    if let Some((end, _)) = chars.next()
-        && chars.next().is_some()
-    {
-        title.truncate(title[..end].trim_end().len());
-        title.push('…');
-    }
+    let title = truncate_at_word(&text, MAX_CHARS);
     (!title.is_empty()).then_some(title)
+}
+
+/// `text` with whitespace collapsed, cut at a word boundary to at most
+/// `max_chars` characters and ended with `…` when cut. A single word longer
+/// than that is cut inside the word.
+pub(super) fn truncate_at_word(text: &str, max_chars: usize) -> String {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let whole = words.join(" ");
+    if whole.chars().count() <= max_chars {
+        return whole;
+    }
+    let budget = max_chars.saturating_sub(1);
+    let mut cut = String::new();
+    for word in &words {
+        let needed = cut.chars().count() + usize::from(!cut.is_empty()) + word.chars().count();
+        if needed > budget {
+            break;
+        }
+        if !cut.is_empty() {
+            cut.push(' ');
+        }
+        cut.push_str(word);
+    }
+    if cut.is_empty() {
+        cut = whole.chars().take(budget).collect();
+    }
+    let cut = cut.trim_end_matches([',', ';', ':', '-', ' ']);
+    format!("{cut}…")
 }
 
 /// Build a bounded title request without truncating a Unicode character.

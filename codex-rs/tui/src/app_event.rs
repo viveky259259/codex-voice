@@ -84,9 +84,29 @@ pub(crate) enum VoiceControl {
     Toggle,
     Stop,
     Mute,
+    /// Start voice for a newly established thread when `[realtime] auto_start` is set.
+    AutoStart,
 }
 
 /// Confirmed server lifecycle operations available from the agents dashboard.
+/// The voice-command engine's answer, plus the engine state the widget
+/// mirrors so it can classify the next transcript without a round trip.
+#[derive(Debug)]
+pub(crate) struct VoiceCommandResult {
+    /// The widget's request counter this answers. Only the answer to the
+    /// widget's latest request updates its pending confirmation or question.
+    pub(crate) seq: u64,
+    /// The outcome of a transcript; `None` for a refresh or a cancel.
+    pub(crate) outcome: Option<codex_orchestrator::Outcome>,
+    /// What to say instead of `outcome.spoken`, for commands the app performs
+    /// itself (model switch, machine attach).
+    pub(crate) spoken_override: Option<String>,
+    /// The engine's parser context after this request.
+    pub(crate) context: codex_voice_commands::VoiceContext,
+    /// The agent "it" refers to after this request.
+    pub(crate) last_agent: Option<codex_voice_commands::AgentRef>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum AgentsOverviewAction {
     Archive,
@@ -1396,6 +1416,34 @@ pub(crate) enum AppEvent {
         thread_id: Option<ThreadId>,
         control: VoiceControl,
     },
+    /// A final user transcript the voice widget kept from the model because it
+    /// is a voice command, or the answer to one ("confirm", "the second one").
+    /// `App` runs it through its orchestrator.
+    VoiceCommand {
+        thread_id: ThreadId,
+        seq: u64,
+        transcript: String,
+        approval_prompt_open: bool,
+    },
+    /// The voice widget let a transcript reach the model while a voice command
+    /// waited for "confirm" or "which one?"; drop that pending state.
+    VoiceCommandCancel {
+        thread_id: ThreadId,
+        seq: u64,
+    },
+    /// Voice started: refresh the agent snapshot behind voice commands.
+    VoiceCommandRefresh {
+        thread_id: ThreadId,
+        seq: u64,
+    },
+    /// The orchestrator answered a voice-command request.
+    VoiceCommandResult {
+        thread_id: ThreadId,
+        result: Box<VoiceCommandResult>,
+    },
+    /// An approval request, or its withdrawal, from an agent on a machine in
+    /// `[realtime] voice_machines`.
+    RemoteApproval(Box<crate::app::voice_remote_approvals::RemoteApprovalEvent>),
     RealtimeConversationStateChanged,
     RealtimeSessionLockStopped {
         thread_id: ThreadId,
@@ -1478,6 +1526,22 @@ pub(crate) enum AppEvent {
         thread_id: ThreadId,
         model: String,
         action: AstraModelPickerAction,
+    },
+
+    /// An event from the local voice engine of a `[realtime] backend = "local"`
+    /// session, for the attempt that started it.
+    LocalVoice {
+        thread_id: ThreadId,
+        attempt_id: u64,
+        event: codex_local_voice::LocalVoiceEvent,
+    },
+
+    /// A held spoken message's countdown ticked: update it, or send it once
+    /// its delay is over. Ticks from an older countdown are ignored.
+    LocalVoiceSendTick {
+        thread_id: ThreadId,
+        attempt_id: u64,
+        countdown: u64,
     },
 
     /// Result of creating a TUI-owned WebRTC offer for an active thread.
